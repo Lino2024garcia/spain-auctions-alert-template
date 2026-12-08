@@ -1,0 +1,5 @@
+.env
+seen_lots.json
+nuevas_subastas.csv
+__pycache__/
+*.pyc

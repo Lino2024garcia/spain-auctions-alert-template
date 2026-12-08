@@ -1,0 +1,120 @@
+{
+  "name": "Spain Judicial & Insolvency Auctions Radar (Telegram)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Daily Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/llogicalpha~spain-insolvency-auctions/run-sync-get-dataset-items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_APIFY_API_TOKEN"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"portals\": [\n    \"viasubasta\",\n    \"procuradores\",\n    \"eactivos\"\n  ],\n  \"maxItemsPerPortal\": 30,\n  \"includeDetails\": true,\n  \"provincia\": \"Valencia\",\n  \"minValuationEur\": 20000,\n  \"maxValuationEur\": 150000\n}",
+        "options": {
+          "timeout": 240000
+        }
+      },
+      "id": "apify-http-call",
+      "name": "Fetch Spanish Auctions (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nif (!Array.isArray(staticData.seenIds)) staticData.seenIds = [];\nconst seen = new Set(staticData.seenIds);\nconst fresh = [];\n\nfor (const item of $input.all()) {\n  const d = item.json;\n  const key = `${d.portal || ''}:${d.external_id || d.url || ''}`;\n  if (key && !seen.has(key)) {\n    seen.add(key);\n    fresh.push(item);\n  }\n}\n\nstaticData.seenIds = Array.from(seen).slice(-5000);\nreturn fresh;"
+      },
+      "id": "deduplicate-lots",
+      "name": "Keep Only New Lots",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ 'Nueva subasta [' + ($json.portal || '').toUpperCase() + ']\\n' + ($json.titulo || '') + '\\n\\n' + 'Categoria: ' + ($json.categoria || 'N/A') + '\\n' + 'Provincia: ' + ($json.provincia || 'N/A') + '\\n' + 'Valoracion: ' + ($json.valoracion_eur ?? 'N/A') + ' EUR\\n' + 'Deposito: ' + ($json.deposito_eur ?? 'N/A') + ' EUR\\n' + 'Cierre: ' + ($json.fecha_fin || 'N/A') + '\\n' + ($json.url || '') }}"
+      },
+      "id": "telegram-alert",
+      "name": "Send Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Daily Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Spanish Auctions (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Spanish Auctions (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Keep Only New Lots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Only New Lots": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
